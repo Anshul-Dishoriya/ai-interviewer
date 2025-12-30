@@ -1,0 +1,18 @@
+[project]
+name = "interview-prep-assistant"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "click==8.1.7",
+    "langchain==0.1.20",
+    "langchain-community==0.0.38",
+    "langchain-core==0.1.52",
+    "langsmith==0.1.55",
+    "ollama==0.1.6",
+    "pydantic==2.7.1",
+    "pydantic-settings==2.2.1",
+    "python-dotenv==1.0.0",
+    "rich==13.7.1",
+]
