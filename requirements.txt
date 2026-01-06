@@ -3,11 +3,9 @@ langchain==0.1.20
 langchain-community==0.0.38
 langchain-core==0.1.52
 
-# Ollama Integration
-ollama==0.1.6
-
-# LangSmith (optional)
-langsmith==0.1.55
+# OpenAI Integration
+openai>=1.58.1
+langchain-openai==0.0.5
 
 # Utilities
 python-dotenv==1.0.0
@@ -17,3 +15,11 @@ pydantic-settings==2.2.1
 # CLI
 click==8.1.7
 rich==13.7.1
+
+# Voice - Microphone recording (still needed)
+pyaudio==0.2.14
+soundfile==0.12.1
+pynput==1.7.6
+
+# Audio playback for TTS
+pygame==2.5.2

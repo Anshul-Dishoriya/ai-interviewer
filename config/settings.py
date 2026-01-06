@@ -10,36 +10,41 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     """Application settings with environment variable support."""
 
-    # Ollama Configuration
-    ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "llama3.2:3b"
+    # OpenAI API Configuration
+    openai_api_key: str
 
-    # LangSmith Configuration (OPTIONAL)
-    langchain_tracing_v2: bool = False
-    langchain_api_key: Optional[str] = None
-    langchain_project: str = "interview-prep-mvp"
-    langchain_endpoint: str = "https://api.smith.langchain.com"
+    # LLM Configuration
+    openai_llm_model: str = "gpt-4o-mini"
+    openai_llm_temperature: float = 0.7
+    openai_llm_max_tokens: Optional[int] = None
+
+    # STT Configuration
+    openai_stt_model: str = "whisper-1"
+    openai_stt_language: str = "en"
+
+    # TTS Configuration
+    openai_tts_enabled: bool = True
+    openai_tts_model: str = "tts-1"
+    openai_tts_voice: str = "alloy"  # alloy, echo, fable, onyx, nova, shimmer
+    openai_tts_speed: float = 1.0  # 0.25 to 4.0
+    openai_tts_format: str = "mp3"  # mp3, opus, aac, flac, wav, pcm
 
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
         case_sensitive = False
 
-    def is_langsmith_enabled(self) -> bool:
+    def validate_openai_api_key(self) -> bool:
         """
-        Check if LangSmith is properly configured.
+        Validate OpenAI API key format.
 
-        Returns True only if:
-        - Tracing is enabled
-        - API key is set
-        - API key is not the placeholder value
-        - API key looks valid (length > 10)
+        Returns True if API key appears valid.
         """
         return (
-            self.langchain_tracing_v2
-            and self.langchain_api_key is not None
-            and self.langchain_api_key != "your_api_key_here"
-            and len(self.langchain_api_key) > 10
+            self.openai_api_key is not None
+            and self.openai_api_key != ""
+            and self.openai_api_key.startswith("sk-")
+            and len(self.openai_api_key) > 20
         )
 
 

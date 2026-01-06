@@ -19,7 +19,8 @@ class ConversationModel(BaseModel):
     audio_file_path: Optional[str] = None
     input_mode: str = "text"  # "text" or "voice"
     transcription_confidence: Optional[float] = None
-    langsmith_transcription_run_id: Optional[str] = None
+    # Phase C: Voice output fields
+    output_mode: str = "text"  # "text" or "voice"
 
 
 class SessionModel(BaseModel):
@@ -33,7 +34,9 @@ class SessionModel(BaseModel):
     total_questions: int = 5
     memory_summary: Optional[str] = None
     conversations: List[ConversationModel] = Field(default_factory=list)
-    langsmith_run_id: Optional[str] = None
+    # Phase C: Voice mode settings
+    voice_mode: bool = False
+    tts_settings: Optional[dict] = None
 
     def add_conversation(
         self,
@@ -42,7 +45,7 @@ class SessionModel(BaseModel):
         audio_file_path: Optional[str] = None,
         input_mode: str = "text",
         transcription_confidence: Optional[float] = None,
-        langsmith_transcription_run_id: Optional[str] = None,
+        output_mode: str = "text",
     ) -> None:
         """
         Add a question-answer pair to the session.
@@ -53,7 +56,7 @@ class SessionModel(BaseModel):
             audio_file_path: Optional path to audio recording
             input_mode: "text" or "voice"
             transcription_confidence: Confidence score for voice transcription
-            langsmith_transcription_run_id: LangSmith run ID for transcription
+            output_mode: "text" or "voice" (for question output)
         """
         self.conversations.append(
             ConversationModel(
@@ -63,7 +66,7 @@ class SessionModel(BaseModel):
                 audio_file_path=audio_file_path,
                 input_mode=input_mode,
                 transcription_confidence=transcription_confidence,
-                langsmith_transcription_run_id=langsmith_transcription_run_id,
+                output_mode=output_mode,
             )
         )
         self.updated_at = datetime.now().isoformat()

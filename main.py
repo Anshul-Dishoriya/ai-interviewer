@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Interview Prep Assistant - Phase B
-CLI-based interview practice with LangChain, Ollama, and Voice Input.
+Interview Prep Assistant - Phase C
+CLI-based interview practice with LangChain, Ollama, Voice Input & Output.
 """
 
 import sys
@@ -20,38 +20,41 @@ try:
 except ImportError:
     PYNPUT_AVAILABLE = False
 
-from langchain_community.chat_models import ChatOllama
+from langchain_openai import ChatOpenAI
 from langchain.memory import ConversationSummaryMemory
 
 from config.settings import settings
+from utils.openai_validator import OpenAIValidator
 from core.session_manager import SessionManager
 from agents.general_technical_agent import GeneralTechnicalAgent
 from models.session import SessionModel
-from services.voice import AudioRecorder, WhisperSTT
-from utils.langsmith_logger import TranscriptionLogger
+from services.voice import AudioRecorder, OpenAIWhisperSTT
+from services.voice.voice_manager import VoiceManager
 
 console = Console()
 session_manager = SessionManager()
 
 
-def setup_langsmith():
-    """Configure LangSmith if enabled."""
-    if settings.is_langsmith_enabled():
-        os.environ["LANGCHAIN_TRACING_V2"] = "true"
-        os.environ["LANGCHAIN_API_KEY"] = settings.langchain_api_key
-        os.environ["LANGCHAIN_PROJECT"] = settings.langchain_project
-        console.print("[dim]✅ LangSmith tracing enabled[/dim]")
-    else:
-        console.print("[dim]ℹ️  LangSmith tracing disabled (optional)[/dim]")
+def validate_openai_config():
+    """Validate OpenAI API configuration."""
+    if not settings.validate_openai_api_key():
+        console.print("[red]Error: Invalid OpenAI API key in .env file[/red]")
+        console.print("[yellow]Please set OPENAI_API_KEY=sk-...[/yellow]")
+        return False
+
+    if not OpenAIValidator.validate_api_key(settings.openai_api_key):
+        return False
+
+    return True
 
 
 def display_welcome():
     """Display welcome message."""
     console.print(Panel(
         "[bold cyan]Interview Prep Assistant[/bold cyan]\n"
-        "[dim]Phase B: Text + Voice Input[/dim]\n\n"
+        "[dim]Phase C: Full Voice Interaction[/dim]\n\n"
         "Practice technical interviews with AI-powered questions.\n"
-        "Answer 5 questions using text OR voice input!",
+        "AI speaks questions aloud, answer with text OR voice!",
         border_style="cyan"
     ))
 
@@ -72,8 +75,8 @@ def display_menu():
 
 
 def get_voice_input(
-    session_id: str, question_number: int, whisper_stt: WhisperSTT, transcription_logger: TranscriptionLogger
-) -> tuple[str, str, float, str]:
+    session_id: str, question_number: int, whisper_stt: OpenAIWhisperSTT
+) -> tuple[str, str, float]:
     """
     Record audio and transcribe to text.
 
@@ -81,10 +84,9 @@ def get_voice_input(
         session_id: Current session ID
         question_number: Question number for file naming
         whisper_stt: WhisperSTT instance
-        transcription_logger: Logger for LangSmith
 
     Returns:
-        Tuple of (transcribed_text, audio_file_path, confidence, langsmith_run_id)
+        Tuple of (transcribed_text, audio_file_path, confidence)
     """
     # Use device 9 (sof-hda-dsp: - (hw:1,7) - 16000Hz native)
     recorder = AudioRecorder(input_device_index=9)
@@ -131,23 +133,14 @@ def get_voice_input(
         transcribed_text = result["text"]
         confidence = result["confidence"]
 
-        # Log to LangSmith
-        langsmith_run_id = transcription_logger.log_transcription(
-            audio_file_path=str(audio_file_path),
-            transcribed_text=transcribed_text,
-            confidence=confidence,
-            model_name=whisper_stt.model_name,
-            session_id=session_id,
-        )
-
         console.print(f"\n[bold green]You said:[/bold green] {transcribed_text}")
         console.print(f"[dim]Confidence: {confidence:.2%}[/dim]\n")
 
-        return transcribed_text, str(audio_file_path), confidence, langsmith_run_id
+        return transcribed_text, str(audio_file_path), confidence
 
     except Exception as e:
         console.print(f"[red]Error transcribing audio: {e}[/red]")
-        return "", str(audio_file_path), 0.0, None
+        return "", str(audio_file_path), 0.0
 
 
 def run_interview():
@@ -157,21 +150,62 @@ def run_interview():
     try:
         # Initialize LLM and memory
         console.print("🔧 Initializing AI system...")
-        llm = ChatOllama(model=settings.ollama_model, temperature=0.7)
+        llm = ChatOpenAI(
+            model=settings.openai_llm_model,
+            temperature=settings.openai_llm_temperature,
+            max_tokens=settings.openai_llm_max_tokens,
+            api_key=settings.openai_api_key,
+        )
         memory = ConversationSummaryMemory(llm=llm, max_token_limit=2000)
 
         # Create agent
         agent = GeneralTechnicalAgent(llm, memory)
         console.print("✅ General Technical Agent ready")
 
-        # Initialize voice services
-        console.print("🎤 Initializing voice services...")
-        whisper_stt = WhisperSTT(model_name="base")
-        transcription_logger = TranscriptionLogger()
-        console.print("✅ Voice services ready\n")
+        # Ask about voice mode
+        voice_mode_enabled = Confirm.ask(
+            "\n[bold]Enable voice mode?[/bold] (AI will speak questions aloud)",
+            default=False
+        )
 
+        # Initialize voice services
+        console.print("\n🎤 Initializing voice services...")
+        whisper_stt = OpenAIWhisperSTT(
+            api_key=settings.openai_api_key,
+            model_name=settings.openai_stt_model,
+            language=settings.openai_stt_language
+        )
+
+        console.print("\n----------------------------------------")
+        # Initialize voice manager with TTS
+        voice_manager = VoiceManager(
+            api_key=settings.openai_api_key,
+            tts_model=settings.openai_tts_model,
+            tts_voice=settings.openai_tts_voice,
+            tts_speed=settings.openai_tts_speed,
+            tts_format=settings.openai_tts_format
+        )
+        console.print("\n----------------------------------------")
+
+        # Enable TTS if voice mode requested
+        if voice_mode_enabled:
+            console.print(f"\n-----------------voice_mode_enabled-{voice_mode_enabled}----------------------")
+            if voice_manager.enable_tts():
+                console.print("\n-----------------voice_manager.enable_tts() = {voice_manager.enable_tts()}----------------------")
+                console.print("✅ Voice mode enabled (TTS + STT)")
+            else:
+                console.print("⚠️  Voice mode disabled (TTS unavailable)")
+                voice_mode_enabled = False
+            console.print("\n------------------4----------------------")
+        else:
+            console.print("✅ Voice services ready (STT only)\n")
+
+        console.print("\n------------------5----------------------")
         # Create session
         session = session_manager.create_session(agent_type="general_technical")
+        session.voice_mode = voice_mode_enabled
+        if voice_mode_enabled:
+            session.tts_settings = voice_manager.get_tts_settings()
         console.print(f"[dim]Session ID: {session.session_id}[/dim]\n")
 
         # Run 5 questions
@@ -185,7 +219,17 @@ def run_interview():
                 with console.status(f"[cyan]Generating question {i}..."):
                     question = agent.generate_question(i)
 
+                # Display question as text
                 console.print(f"\n[yellow]{question}[/yellow]\n")
+
+                # Speak question if voice mode enabled
+                output_mode = "text"
+                if voice_mode_enabled:
+                    voice_manager.speak_question(
+                        question,
+                        session_id=session.session_id
+                    )
+                    output_mode = "voice"
 
             except Exception as e:
                 console.print(f"[red]Error generating question: {e}[/red]")
@@ -204,7 +248,6 @@ def run_interview():
             answer = ""
             audio_file_path = None
             transcription_confidence = None
-            langsmith_transcription_run_id = None
 
             if input_mode_choice == "T":
                 # Text input
@@ -213,8 +256,8 @@ def run_interview():
                 input_mode = "text"
             else:
                 # Voice input
-                answer, audio_file_path, transcription_confidence, langsmith_transcription_run_id = (
-                    get_voice_input(session.session_id, i, whisper_stt, transcription_logger)
+                answer, audio_file_path, transcription_confidence = (
+                    get_voice_input(session.session_id, i, whisper_stt)
                 )
                 input_mode = "voice"
 
@@ -223,8 +266,8 @@ def run_interview():
                     is_correct = Confirm.ask("Is this correct?", default=True)
                     if not is_correct:
                         console.print("[yellow]Let's try again...[/yellow]")
-                        answer, audio_file_path, transcription_confidence, langsmith_transcription_run_id = (
-                            get_voice_input(session.session_id, i, whisper_stt, transcription_logger)
+                        answer, audio_file_path, transcription_confidence = (
+                            get_voice_input(session.session_id, i, whisper_stt)
                         )
 
             if not answer.strip():
@@ -238,7 +281,7 @@ def run_interview():
                 audio_file_path=audio_file_path,
                 input_mode=input_mode,
                 transcription_confidence=transcription_confidence,
-                langsmith_transcription_run_id=langsmith_transcription_run_id,
+                output_mode=output_mode,
             )
             session_manager.save_session(session)
 
@@ -254,11 +297,17 @@ def run_interview():
         session.memory_summary = agent.get_memory_summary()
         session_manager.save_session(session)
 
+        # Cleanup voice manager
+        if voice_mode_enabled:
+            voice_manager.cleanup()
+
         # Display completion message
+        voice_mode_status = "ON" if voice_mode_enabled else "OFF"
         console.print(Panel(
             f"[bold green]✅ Interview Complete![/bold green]\n\n"
             f"Session ID: [cyan]{session.session_id}[/cyan]\n"
             f"Questions answered: [cyan]{session.get_conversation_count()}[/cyan]\n"
+            f"Voice mode: [cyan]{voice_mode_status}[/cyan]\n"
             f"Status: [green]{session.status}[/green]\n\n"
             f"Session saved to: [dim]data/sessions/{session.session_id}.json[/dim]",
             border_style="green",
@@ -269,7 +318,14 @@ def run_interview():
         console.print("\n\n[yellow]Interview cancelled by user.[/yellow]")
     except Exception as e:
         console.print(f"\n[bold red]Error:[/bold red] {e}")
-        console.print("[yellow]Please check that Ollama is running and try again.[/yellow]")
+        console.print("[yellow]Please check your OpenAI API key and internet connection.[/yellow]")
+    finally:
+        # Ensure cleanup
+        try:
+            if 'voice_manager' in locals():
+                voice_manager.cleanup()
+        except:
+            pass
 
 
 def view_sessions():
@@ -333,7 +389,15 @@ def display_session_details(session: SessionModel):
     console.print(f"[bold]Created:[/bold] {session.created_at}")
     console.print(f"[bold]Agent:[/bold] {session.agent_type}")
     console.print(f"[bold]Status:[/bold] {session.status}")
-    console.print(f"[bold]Questions:[/bold] {session.get_conversation_count()}\n")
+    console.print(f"[bold]Questions:[/bold] {session.get_conversation_count()}")
+    console.print(f"[bold]Voice Mode:[/bold] {'ON' if session.voice_mode else 'OFF'}\n")
+
+    # TTS settings if voice mode was enabled
+    if session.voice_mode and session.tts_settings:
+        console.print("[bold]TTS Settings:[/bold]")
+        console.print(f"  Rate: {session.tts_settings.get('rate', 'N/A')} WPM")
+        console.print(f"  Volume: {session.tts_settings.get('volume', 'N/A')}")
+        console.print()
 
     # Memory summary
     if session.memory_summary:
@@ -351,14 +415,18 @@ def display_session_details(session: SessionModel):
         console.print(f"[bold blue]Q{conv.question_number}:[/bold blue] {conv.question}")
         console.print(f"[bold green]A{conv.question_number}:[/bold green] {conv.user_answer}")
 
+        # Show output mode (question delivery)
+        output_icon = "🔊" if conv.output_mode == "voice" else "📝"
+        console.print(f"[dim]{output_icon} Question delivered via: {conv.output_mode}[/dim]")
+
         # Show input mode and voice details
-        mode_icon = "🎤" if conv.input_mode == "voice" else "⌨️"
-        console.print(f"[dim]{mode_icon} Input mode: {conv.input_mode}[/dim]")
+        input_icon = "🎤" if conv.input_mode == "voice" else "⌨️"
+        console.print(f"[dim]{input_icon} Answer provided via: {conv.input_mode}[/dim]")
 
         if conv.input_mode == "voice" and conv.audio_file_path:
-            console.print(f"[dim]🔊 Audio: {conv.audio_file_path}[/dim]")
+            console.print(f"[dim]   Audio: {conv.audio_file_path}[/dim]")
             if conv.transcription_confidence:
-                console.print(f"[dim]✓ Confidence: {conv.transcription_confidence:.2%}[/dim]")
+                console.print(f"[dim]   Confidence: {conv.transcription_confidence:.2%}[/dim]")
 
         console.print(f"[dim]{conv.timestamp}[/dim]\n")
 
@@ -369,8 +437,10 @@ def display_session_details(session: SessionModel):
 def main():
     """Interview Prep Assistant - Practice technical interviews with AI."""
     try:
-        # Setup LangSmith if configured
-        setup_langsmith()
+        # Validate OpenAI configuration
+        if not validate_openai_config():
+            console.print("\n[red]Cannot start without valid OpenAI API key.[/red]")
+            sys.exit(1)
 
         # Display welcome
         display_welcome()
